@@ -9,14 +9,13 @@
  * - `notices` is the raw row store (one row per filing). Always queried with
  *   tight WHERE + LIMIT clauses, never `SELECT * FROM notices`.
  * - `timeline_monthly` / `timeline_yearly` are pre-aggregated buckets. The
- *   Overview chart reads ~340 monthly rows or ~40 yearly rows, never the
- *   underlying 47K notices.
+ *   Overview chart reads those rows, never the
+ *   underlying notices.
  * - `top_layoffs_*` are pre-sliced leaderboards (top 100 by num_affected within
  *   YTD / 12m / all-time), so the Overview leaderboard reads at most 100 rows.
  * - `companies` / `states` are already aggregates.
  *
- * Result: the Overview page touches under 600 rows total, even though the
- * database itself indexes 47K filings.
+ * Result: the Overview page touches a few hundred rows in total.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -111,8 +110,7 @@ async function main() {
   db.run("PRAGMA synchronous = OFF");
 
   // ── Schema ────────────────────────────────────────────────────────────────
-  // Notices: dropped source_id (debug-only) and industry (mostly null and not
-  // surfaced anywhere in the UI).
+  // `company_count` holds a count the notice gives for the whole company; `num_affected` is then unknown.
   db.run(`
     CREATE TABLE notices (
       id TEXT PRIMARY KEY,
@@ -124,15 +122,24 @@ async function main() {
       received_date TEXT,
       effective_date TEXT,
       event_type TEXT,
-      slug TEXT NOT NULL
+      slug TEXT NOT NULL,
+      ticker TEXT,
+      parent TEXT,
+      company_count INTEGER,
+      amended_date TEXT,
+      first_seen TEXT,
+      source_url TEXT
     )
   `);
   db.run(`
     CREATE TABLE companies (
-      canon TEXT PRIMARY KEY,
+      slug TEXT PRIMARY KEY,
       name TEXT NOT NULL,
+      ticker TEXT,
+      parent TEXT,
       notices INTEGER,
       workers INTEGER,
+      without_count INTEGER,
       states INTEGER,
       last_filed TEXT,
       first_filed TEXT
@@ -147,7 +154,19 @@ async function main() {
       companies INTEGER,
       last_filed TEXT,
       first_filed TEXT,
-      coverage TEXT
+      coverage TEXT,
+      without_count INTEGER,
+      source_url TEXT
+    )
+  `);
+  db.run(`
+    CREATE TABLE coverage (
+      state TEXT NOT NULL,
+      year INTEGER NOT NULL,
+      notices INTEGER NOT NULL,
+      workers INTEGER,
+      without_count INTEGER NOT NULL,
+      PRIMARY KEY (state, year)
     )
   `);
   db.run(`
@@ -206,11 +225,16 @@ async function main() {
   const companies = JSON.parse(readFileSync(join(DATA_DIR, "companies.json"), "utf-8"));
   const states = JSON.parse(readFileSync(join(DATA_DIR, "states.json"), "utf-8"));
   const stats = JSON.parse(readFileSync(join(DATA_DIR, "stats.json"), "utf-8"));
+  const coverage = JSON.parse(readFileSync(join(DATA_DIR, "coverage.json"), "utf-8"));
+  // Every window ends the day the data was exported, not the day the site is built.
+  const now = new Date(stats.generatedAt);
 
   // ── Insert notices ────────────────────────────────────────────────────────
-  const noticeStmt = db.prepare("INSERT INTO notices VALUES (?,?,?,?,?,?,?,?,?,?)");
+  const noticeStmt = db.prepare("INSERT INTO notices VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
   db.run("BEGIN");
   for (const n of notices) {
+    // Links are built from the name, pages from the exported slug: both must agree or a page is unreachable.
+    if (n.slug !== (companySlug(n.company) || "unknown")) throw new Error(`notice ${n.id}: slug ${n.slug} does not match "${n.company}"`);
     noticeStmt.run([
       n.id,
       n.state,
@@ -221,22 +245,31 @@ async function main() {
       n.received_date ?? null,
       n.effective_date ?? null,
       n.event_type ?? null,
-      companySlug(n.company),
+      n.slug,
+      n.ticker ?? null,
+      n.parent ?? null,
+      n.company_count ?? null,
+      n.amended_date ?? null,
+      n.first_seen ?? null,
+      n.source_url ?? null,
     ]);
   }
   db.run("COMMIT");
   noticeStmt.free();
 
   // ── Insert companies ─────────────────────────────────────────────────────
-  const compStmt = db.prepare("INSERT INTO companies VALUES (?,?,?,?,?,?,?)");
+  const compStmt = db.prepare("INSERT INTO companies VALUES (?,?,?,?,?,?,?,?,?,?)");
   db.run("BEGIN");
   for (const c of companies) {
     compStmt.run([
-      c.canon,
+      c.slug,
       c.name,
+      c.ticker,
+      c.parent,
       c.notices,
       c.workers,
-      c.states ?? null,
+      c.without_count,
+      c.states,
       c.last_filed ?? null,
       c.first_filed ?? null,
     ]);
@@ -245,7 +278,7 @@ async function main() {
   compStmt.free();
 
   // ── Insert states ────────────────────────────────────────────────────────
-  const stateStmt = db.prepare("INSERT INTO states VALUES (?,?,?,?,?,?,?,?)");
+  const stateStmt = db.prepare("INSERT INTO states VALUES (?,?,?,?,?,?,?,?,?,?)");
   db.run("BEGIN");
   for (const s of states) {
     stateStmt.run([
@@ -257,10 +290,14 @@ async function main() {
       s.last_filed ?? null,
       s.first_filed ?? null,
       s.coverage ?? null,
+      s.without_count,
+      s.source_url ?? null,
     ]);
   }
   db.run("COMMIT");
   stateStmt.free();
+
+  for (const c of coverage) db.run("INSERT INTO coverage VALUES (?,?,?,?,?)", [c.state, c.year, c.notices, c.workers, c.without_count]);
 
   // ── Insert stats KV ──────────────────────────────────────────────────────
   const statsStmt = db.prepare("INSERT INTO stats VALUES (?, ?)");
@@ -270,18 +307,10 @@ async function main() {
   statsStmt.free();
 
   // ── Build aggregates from the inserted notices table ──────────────────────
-  // We bucket by received_date (when the filing landed), not effective_date
-  // (which scatters into the future and confuses the chart).
-  // Bound at 1998 + today to drop the small handful of source-data typos
-  // (years like 3030, 2121, etc) and not-yet-arrived effective dates.
-  const todayMonth = new Date().toISOString().slice(0, 7);
+  // A notice counts in the month the state received it, or in the month of its layoff date when a state gives no filing
+  // date. Layoff dates still to come are left out, so the chart never runs past the current month.
+  const todayMonth = stats.generatedAt.slice(0, 7);
   const todayYear = todayMonth.slice(0, 4);
-
-  // Bucket by received_date, falling back to effective_date when a state only
-  // publishes the effective layoff date (FL is 99.7% null received_date — without
-  // the fallback its entire 2015-2026 history collapses into one month). The
-  // `<= today` clamp drops the handful of future-dated effective rows so the
-  // chart never shows bars past the current month.
   const bucketExpr = "COALESCE(received_date, effective_date)";
   db.run(
     `INSERT INTO timeline_monthly (month, notices, workers)
@@ -290,7 +319,6 @@ async function main() {
             COALESCE(SUM(num_affected), 0) AS workers
      FROM notices
      WHERE ${bucketExpr} IS NOT NULL
-       AND substr(${bucketExpr}, 1, 7) >= '1998-01'
        AND substr(${bucketExpr}, 1, 7) <= ?
      GROUP BY month
      ORDER BY month`,
@@ -303,7 +331,6 @@ async function main() {
             COALESCE(SUM(num_affected), 0) AS workers
      FROM notices
      WHERE ${bucketExpr} IS NOT NULL
-       AND substr(${bucketExpr}, 1, 4) >= '1998'
        AND substr(${bucketExpr}, 1, 4) <= ?
      GROUP BY year
      ORDER BY year`,
@@ -311,7 +338,6 @@ async function main() {
   );
 
   // Top layoffs leaderboards. Three ranges, top 100 each.
-  const now = new Date();
   const ytdCutoff = `${now.getUTCFullYear()}-01-01`;
   const m12 = new Date(now);
   m12.setUTCMonth(m12.getUTCMonth() - 12);
@@ -426,7 +452,7 @@ async function main() {
   // trailing-12-month figures so the map can size bubbles by recent activity
   // while still distinguishing three states of coverage:
   //   - no notices at all  -> hatched ("no public WARN data")
-  //   - notices, no counts -> marked ("reports notices, not worker counts": NY, OK)
+  //   - notices, no counts -> marked ("reports notices, not worker counts")
   //   - notices + counts   -> proportional bubble
   const stateStatsRows = db.exec(
     `SELECT state,
@@ -516,7 +542,7 @@ async function main() {
   // Repeat filers: the employer with the most notices over the year, a sign of cuts spread across many sites.
   const filerRow = db.exec(
     `SELECT n.slug, COALESCE(c.name, MAX(n.company)), COUNT(*), COALESCE(SUM(n.num_affected), 0), COUNT(DISTINCT n.state)
-       FROM notices n LEFT JOIN companies c ON c.canon = n.slug
+       FROM notices n LEFT JOIN companies c ON c.slug = n.slug
       WHERE COALESCE(n.received_date, n.effective_date) >= ?
       GROUP BY n.slug ORDER BY COUNT(*) DESC, SUM(n.num_affected) DESC LIMIT 1`,
     [m12Cutoff],
@@ -553,7 +579,7 @@ async function main() {
     leaderboardTotals: totals,
     recent: overviewRecent,
     stateStats,
-    mapWindow: { since: m12Cutoff, asOf: new Date().toISOString().slice(0, 10) },
+    mapWindow: { since: m12Cutoff, asOf: stats.generatedAt.slice(0, 10) },
     sectors,
     sectorsClassified: classified,
   };

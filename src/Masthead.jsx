@@ -8,6 +8,7 @@ const TABS = [
   { to: "/notices", label: "Notices", match: "notices" },
   { to: "/companies", label: "Companies", match: "companies" },
   { to: "/states", label: "States", match: "states" },
+  { to: "/methodology", label: "Methodology", match: "methodology" },
   { to: "/about", label: "About", match: "about" },
 ];
 

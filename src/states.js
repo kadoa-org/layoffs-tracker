@@ -54,3 +54,6 @@ export const STATES = [
 ];
 
 export const STATE_NAMES = Object.fromEntries(STATES);
+
+/** The state's name; a code this list does not hold shows as it is. */
+export const stateName = (code) => STATE_NAMES[code] ?? code;

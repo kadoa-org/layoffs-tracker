@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { DataTable } from "../kit";
-import { companyPath, eventPill, fmtCompact, fmtDate, Link, Pill, RowLinkNav, STATE_WARN_URL } from "../ui";
+import { companyPath, eventPill, fmtDate, fmtInt, Link, Pill, RowLinkNav, STATE_WARN_URL } from "../ui";
+import { stateName } from "../states";
 
 // data-kit DataTable over the notices dataset.
 // Columns: Company / Type / State / City / Workers / Filed / Effective / Source.
@@ -22,17 +23,18 @@ function sortNotices(notices, sort) {
   });
 }
 
-function SourceLink({ state }) {
-  const url = STATE_WARN_URL[state];
+function SourceLink({ notice }) {
+  const url = notice.source_url ?? STATE_WARN_URL[notice.state];
   if (!url) return <span style={{ color: "var(--dk-faint)" }}>--</span>;
+  const label = notice.source_url ? "Notice document" : `${stateName(notice.state)} WARN list`;
   return (
     <a
       href={url}
       target="_blank"
       rel="noopener noreferrer"
       onClick={(e) => e.stopPropagation()}
-      title={`${state} official WARN source`}
-      aria-label={`${state} official WARN source`}
+      title={label}
+      aria-label={label}
       style={{ color: "var(--dk-muted)", display: "inline-flex" }}
     >
       <svg
@@ -50,7 +52,15 @@ function SourceLink({ state }) {
   );
 }
 
-export default function NoticesTable({ notices, sort, setSort, limit, sortable = true, compact = false }) {
+// A count the notice gives for the whole company is shown as such, since the state's own share is unknown.
+function WorkerCount({ notice }) {
+  if (notice.num_affected != null) return fmtInt(notice.num_affected);
+  if (!notice.company_count) return <span style={{ color: "var(--dk-muted)" }}>Unknown</span>;
+  return <span style={{ color: "var(--dk-muted)" }}>Unknown ({fmtInt(notice.company_count)} company-wide)</span>;
+}
+
+// `showCompany` is off on a company's own page, where a phone shows the filing date in its place.
+export default function NoticesTable({ notices, sort, setSort, limit, sortable = true, compact = false, showCompany = true }) {
   const sorted = useMemo(() => (sortable ? sortNotices(notices, sort) : notices), [notices, sort, sortable]);
   const rows = limit ? sorted.slice(0, limit) : sorted;
 
@@ -104,14 +114,18 @@ export default function NoticesTable({ notices, sort, setSort, limit, sortable =
       hideBelow: "sm",
       render: (n) => <span style={{ color: "var(--dk-muted)" }}>{n.city ?? "--"}</span>,
     },
-    { key: "num_affected", header: "Workers", align: "right", sortable, render: (n) => fmtCompact(n.num_affected) },
+    { key: "num_affected", header: "Workers", align: "right", sortable, render: (n) => <WorkerCount notice={n} /> },
     {
       key: "received_date",
       header: "Filed",
       align: "right",
       sortable,
-      hideBelow: "sm",
-      render: (n) => <span style={{ color: "var(--dk-muted)", whiteSpace: "nowrap" }}>{fmtDate(n.received_date)}</span>,
+      hideBelow: showCompany ? "sm" : undefined,
+      render: (n) => (
+        <span style={{ color: "var(--dk-muted)", whiteSpace: "nowrap" }} title={n.amended_date ? `Amended ${fmtDate(n.amended_date)}` : undefined}>
+          {fmtDate(n.received_date)}
+        </span>
+      ),
     },
     {
       key: "effective_date",
@@ -123,12 +137,13 @@ export default function NoticesTable({ notices, sort, setSort, limit, sortable =
         <span style={{ color: "var(--dk-muted)", whiteSpace: "nowrap" }}>{fmtDate(n.effective_date)}</span>
       ),
     },
-    { key: "source", header: "Source", align: "right", hideBelow: "sm", render: (n) => <SourceLink state={n.state} /> },
+    { key: "source", header: "Source", align: "right", hideBelow: "sm", render: (n) => <SourceLink notice={n} /> },
   ];
 
+  const shown = showCompany ? columns : columns.filter((c) => c.key !== "company");
   const visible = compact
     ? columns.filter((c) => ["company", "state", "num_affected", "received_date"].includes(c.key))
-    : columns;
+    : shown;
   return (
     <DataTable
       columns={visible}

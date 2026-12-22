@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-// Linear-style filter bar — ported from congress-trading-monitor.
+// Linear-style filter bar: ported from congress-trading-monitor.
 // Chip-based applied filters + a "+ Filter" button → category picker → value picker.
 // Adapted for layoffs domain: state, type, size, since.
 

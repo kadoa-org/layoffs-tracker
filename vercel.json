@@ -1,4 +1,6 @@
 {
+  "trailingSlash": false,
+  "cleanUrls": true,
   "redirects": [
     {
       "source": "/",
@@ -23,10 +25,15 @@
       "permanent": true
     }
   ],
-  "rewrites": [
+  "headers": [
     {
-      "source": "/layoffs/((?!data/|assets/|favicon|robots|sitemap).*)",
-      "destination": "/layoffs/index.html"
+      "source": "/layoffs/data/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
     }
   ]
 }

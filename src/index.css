@@ -2,14 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-.seo-shell { max-width: 960px; margin: 0 auto; padding: 40px 15px 60px; overflow-x: auto; }
-.seo-shell h1 { font-size: 36px; line-height: 1.12; font-weight: 700; margin-bottom: 20px; text-wrap: balance; }
-.seo-shell h2 { font-size: 24px; line-height: 1.25; font-weight: 700; margin: 30px 0 20px; }
-.seo-shell p, .seo-shell ul, .seo-shell nav { margin-bottom: 16px; }
-.seo-shell a { color: #1d70b8; text-decoration: underline; }
-.seo-shell table { width: 100%; margin: 20px 0; font-size: 16px; }
-.seo-shell th, .seo-shell td { text-align: left; padding: 8px; border-bottom: 1px solid #b1b4b6; }
-
 /* Linear.app parity */
 :root {
   color-scheme: light;
@@ -54,6 +46,11 @@ body { font-size: 19px; line-height: 1.4; }
 .figures-2up .dk-figures__row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .figures-2up .dk-figures__item:nth-child(odd) { border-left: 0; }
 .figures-2up .dk-figures__item:nth-child(n + 3) { border-top: 1px solid var(--dk-gov-border); }
+/* Years across, states down: the state name stays in view while the years scroll. */
+.coverage-table { font-size: 14px; }
+.coverage-table th, .coverage-table td { padding: 5px 7px; white-space: nowrap; }
+.coverage-table th:first-child { position: sticky; left: 0; background: var(--dk-bg, #fff); text-align: left; }
+.coverage-table .is-empty { background: #f3f2f1; }
 /* The page padding already spaces the last block from the footer. */
 .page-section:last-child, .page > :last-child > .dk-card:last-child { margin-bottom: 0; }
 @media (max-width: 640px) {

@@ -4,12 +4,12 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Open US layoffs tracker built on WARN Act filings. 47,000+ notices from 43 state labor departments, all 50 states, updated daily.",
+  "description": "US layoffs from the WARN Act notices of state labor departments, updated daily.",
   "scripts": {
     "dev": "vite",
     "build-db": "bun scripts/build-db.js",
-    "build": "bun scripts/build-db.js && vite build && bun scripts/prerender.mjs && bun scripts/rendering.test.mjs",
-    "test": "bun scripts/slug.test.mjs && bun test scripts/company-directory.test.js",
+    "build": "bun scripts/build-db.js && vite build && bun scripts/prerender.mjs && bun scripts/check-site.mjs",
+    "test": "bun test scripts",
     "preview": "vite preview",
     "kit:sync": "for f in kit.css index.jsx; do curl -fsS https://raw.githubusercontent.com/kadoa-org/congress-trading-monitor/main/src/kit/$f -o src/kit/$f; done"
   },

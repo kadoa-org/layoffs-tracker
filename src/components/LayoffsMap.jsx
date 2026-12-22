@@ -129,7 +129,7 @@ export default function LayoffsMap({ stateStats, window: win }) {
   const bubbles = records.filter((r) => r.r > 0 && Number.isFinite(r.cx)).sort((a, b) => b.r - a.r);
 
   const focused = hover ? records.find((r) => r.code === hover) : null;
-  // On phones the 2-letter labels become unreadable noise over tiny bubbles —
+  // On phones the 2-letter labels become unreadable noise over tiny bubbles:
   // hide them and let tap-through to the state page carry the detail.
   const isMobile = width < 560;
 
@@ -137,7 +137,7 @@ export default function LayoffsMap({ stateStats, window: win }) {
     <div ref={onResize}>
       <p className="text-chart text-ink_muted mb-2">Circle size shows workers affected. Hatched states do not publish WARN notices.</p>
       <div className="mb-2 sm:mb-3">
-        {/* Single-line, never wraps — a fixed line that doesn't push into the map. */}
+        {/* Single-line, never wraps: a fixed line that doesn't push into the map. */}
         <div className="text-body-s text-ink_muted truncate">
           {focused && focused.code ? (
             focused.noData ? (
@@ -208,7 +208,7 @@ export default function LayoffsMap({ stateStats, window: win }) {
           />
         ))}
 
-        {/* State labels — desktop only; on mobile they're unreadable over small bubbles */}
+        {/* State labels: desktop only; on mobile they're unreadable over small bubbles */}
         {!isMobile &&
           records.map((r) =>
             Number.isFinite(r.cx) && (r.r >= 9 || (!r.noData && r.r === 0)) ? (

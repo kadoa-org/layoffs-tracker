@@ -1,31 +1,70 @@
-// Rules and calculations shown on the About page, one collapsible item each.
-export const METHODS = [
+// The rules behind the data, in the order the methodology page shows them. The About page shows the first one.
+export const RULES = [
   {
-    title: "Limits",
+    id: "limits",
+    title: "What WARN notices miss",
     body: [
-      "States post notices on their own schedule, some only monthly, so recent weeks are incomplete.",
-      "Some states publish no notices, and history goes back further in some states than others.",
-      "Extraction can make mistakes. Check the state's WARN page before relying on a notice.",
+      "The WARN Act requires employers with 100 or more employees to give 60 days' notice of plant closings and mass layoffs: a closing that costs 50 or more jobs at one site, or a layoff of 500 or more, or of 50 to 499 if they are a third of the site's workers. Some states ask for notices of smaller cuts.",
+      "Small or spread-out cuts, buyouts and attrition need no notice, so these figures are a floor and not a count of all job losses.",
+      "States post notices on their own schedule, some only monthly, so the latest weeks are incomplete. Arkansas keeps notices confidential, and Mississippi, New Hampshire, Wyoming and Puerto Rico publish no usable list.",
+      "History goes back further in some states than in others. A national total for an early year covers only the states in the table below and must not be compared with a recent one.",
     ],
   },
   {
-    title: "What a WARN notice is",
+    id: "sources",
+    title: "Where notices come from",
     body: [
-      "The WARN Act requires employers with 100 or more employees to give 60 days' notice of plant closings and mass layoffs. A closing that costs 50 or more jobs at one site needs a notice. So does a layoff of 500 or more, or of 50 to 499 if they are a third of the site's workers.",
-      "WARN is a floor, not a count of all job losses. Small or spread-out cuts, buyouts and attrition never trigger a notice.",
+      "Every notice comes from a state's own list: its web page, spreadsheet, PDF or yearly archive. For years a state no longer publishes, the copy of the official list in the Internet Archive is used, and the notice links to that copy. No other tracker's data is included.",
+      "Each state and period has one source, so two lists of the same notices are never added together.",
     ],
   },
   {
-    id: "coverage",
-    title: "Coverage by state",
-    body: "Each state publishes its own list, in its own format, going back as far as it chooses. Arkansas keeps notices confidential by law, and Mississippi, New Hampshire, Wyoming and Puerto Rico publish no usable list. Some states reach back to the 1990s and others only a few years, so older years are undercounted.",
-  },
-  {
-    title: "Workers, dates and types",
+    id: "duplicates",
+    title: "Duplicates and amendments",
     body: [
-      "Workers is the headcount in the notice. The final number can differ. Charts count a notice in the month the state received it, or by the layoff date when that is all a state gives.",
-      "Each notice is labeled a closure, mass layoff, relocation or amendment from the state's wording. Exact duplicates are removed, but an amendment counts as its own notice.",
-      "Sectors come from the industry on the notice, mapped to NAICS sectors. Not every state reports an industry, and notices without one are left out of the sector chart.",
+      "Two entries are the same notice when state, employer, site, layoff date and worker count agree and the filing dates are at most 14 days apart. One is kept. Without a layoff date or a worker count, the filing dates must be equal.",
+      "A notice for several sites stays one entry per site.",
+      "An amendment replaces what it changes in the original notice, which keeps its filing date. A withdrawn notice is removed. Further layoffs announced later count as a new notice.",
     ],
   },
+  {
+    id: "counts",
+    title: "Worker counts",
+    body: [
+      "Workers is the number in the notice. The final number can differ. A range counts at its lower end.",
+      "A missing count, or a printed 0, is shown as unknown. Totals leave it out and say how many notices have no count.",
+      "Some notices give the number for the whole company. Where the state's share is printed, that is used. Where it is not, the state's count is unknown and the company figure is shown next to the notice.",
+    ],
+  },
+  {
+    id: "dates",
+    title: "Dates",
+    body: [
+      "Charts and totals by period use the day the state received the notice. Where a state prints only the layoff date, such as older notices from Georgia and California, that date is used.",
+      "First seen is the day this tracker first held a notice. It is empty for notices collected as history.",
+    ],
+  },
+  {
+    id: "companies",
+    title: "Companies and stock tickers",
+    body: [
+      "A company page groups notices whose employer names are the same apart from capitals, punctuation and legal forms such as Inc. or LLC.",
+      "A ticker is shown when the name is exactly that of a US-listed company, of a subsidiary in its annual report, or of a name checked by hand. It names the owner today, which may not have owned the business when the notice was filed. Many subsidiaries have no ticker here.",
+    ],
+  },
+  {
+    id: "types",
+    title: "Notice types and sectors",
+    body: [
+      "Closure, mass layoff and relocation follow the state's wording. Sectors come from the industry on the notice, mapped to NAICS sectors. Many states report no industry, and their notices are left out of the sector chart.",
+    ],
+  },
+];
+
+export const MONTHLY_COLUMNS = [
+  ["month", "Month of the filing date, or of the layoff date where a state prints no filing date (YYYY-MM)"],
+  ["state", "Two-letter state code"],
+  ["notices", "Notices in that month"],
+  ["workers", "Workers named in them; blank when no notice gives a count"],
+  ["notices_without_count", "Notices whose worker count is unknown; workers leaves them out"],
 ];

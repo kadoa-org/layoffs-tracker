@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "../router";
 import { STATES } from "../states";
-import { companyPath, fmtCompact } from "../ui";
+import { fmtInt } from "../ui";
 
 
 
@@ -10,10 +10,11 @@ const TABS = [
   { id: "/notices", label: "Notices", hint: "Filterable full table" },
   { id: "/companies", label: "Companies", hint: "Every company in the dataset" },
   { id: "/states", label: "States", hint: "Per-state breakdowns" },
-  { id: "/about", label: "About", hint: "How the WARN Act works" },
+  { id: "/methodology", label: "Methodology", hint: "Coverage, rules and monthly CSV" },
+  { id: "/about", label: "About", hint: "What this is and how to use it" },
 ];
 
-// Companies live in a 4MB JSON. Lazy-load on first palette open, cache for the
+// Companies live in one large JSON. Lazy-load on first palette open, cache for the
 // session. Keeps the Overview's first-paint payload unchanged.
 let companiesCache = null;
 let companiesPromise = null;
@@ -76,15 +77,13 @@ export default function SearchPalette({ open, onClose }) {
     for (const c of companies ?? []) {
       if (companyCount >= companyLimit) break;
       if (query && !c._lower.includes(query)) continue;
-      const id = companyPath(c.name);
-      if (!id) continue;
       // When there's no query, bias toward the biggest employers as "suggested".
       out.push({
         type: "company",
-        id,
+        id: `/company/${c.slug}`,
         label: c.name,
-        hint: `${c.states} ${c.states === 1 ? "state" : "states"} · last filed ${c.last_filed ?? "--"}`,
-        right: `${fmtCompact(c.workers)} workers`,
+        hint: `${c.states} ${c.states === 1 ? "state" : "states"} · last filed ${c.last_filed ?? "unknown"}`,
+        right: c.workers == null ? "count unknown" : `${fmtInt(c.workers)} workers`,
       });
       companyCount++;
     }

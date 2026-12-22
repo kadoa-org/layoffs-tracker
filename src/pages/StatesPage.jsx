@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
-import { Card, fmtCompact, fmtInt, Link, SectionHeader, SortHeader, TABLE_HEADER_CLS, TABLE_ZEBRA_CLS } from "../ui";
-import { query } from "../useDatabase";
+import { Card, fmtInt, fmtWorkers, Link, SectionHeader, SortHeader, TABLE_HEADER_CLS, TABLE_ZEBRA_CLS } from "../ui";
+import { stateName } from "../states";
 
-// Mobile: # / State(+agency subtitle) / Notices / Workers — 4 columns.
+// Mobile: # / State(+agency subtitle) / Notices / Workers: 4 columns.
 // Desktop: adds Agency and Coverage as their own columns.
-const COLS = "grid gap-3 px-4 grid-cols-[28px_1fr_76px_80px] sm:grid-cols-[40px_56px_1fr_90px_90px_120px]";
+const COLS = "grid gap-3 px-4 grid-cols-[28px_1fr_76px_80px] sm:grid-cols-[40px_150px_1fr_90px_90px_120px]";
 
 const SORT_MAP = {
   state: "state ASC",
@@ -14,29 +14,21 @@ const SORT_MAP = {
   coverage: "first_filed ASC",
 };
 
-export default function StatesPage({ db, initialRows }) {
+export default function StatesPage({ initialRows }) {
   const [sort, setSort] = useState("workers");
 
   const rows = useMemo(() => {
     const order = SORT_MAP[sort] ?? "workers DESC";
-    if (initialRows) {
-      const [field, direction] = order.split(" ");
-      return [...initialRows].sort((a, b) => {
-        const left = a[field] ?? "", right = b[field] ?? "";
-        return (left < right ? -1 : left > right ? 1 : 0) * (direction === "DESC" ? -1 : 1);
-      });
-    }
-    return query(
-      db,
-      `SELECT state, agency, notices, workers, coverage
-       FROM states
-       ORDER BY ${order}`,
-    );
-  }, [db, sort, initialRows]);
+    const [field, direction] = order.split(" ");
+    return [...initialRows].sort((a, b) => {
+      const left = a[field] ?? "", right = b[field] ?? "";
+      return (left < right ? -1 : left > right ? 1 : 0) * (direction === "DESC" ? -1 : 1);
+    });
+  }, [sort, initialRows]);
 
   return (
     <div className="dk-container page">
-      <header className="dk-section-head page-intro"><div><h1 className="dk-h1">States</h1><p className="dk-hint">{fmtInt(rows.length)} states</p></div></header>
+      <header className="dk-section-head page-intro"><div><h1 className="dk-h1">Layoffs by state</h1><p className="dk-hint">{fmtInt(rows.length - 1)} states and the District of Columbia</p></div></header>
       <Card className="overflow-hidden">
         <div className={`${COLS} ${TABLE_HEADER_CLS} h-9 items-center border-b border-stroke`}>
           <span className="text-right">#</span>
@@ -59,12 +51,12 @@ export default function StatesPage({ db, initialRows }) {
             >
               <span className="text-right text-body-s text-ink_faint tabular-nums">{i + 1}</span>
               <span className="font-medium min-w-0">
-                {s.state}
+                {stateName(s.state)}
                 <span className="sm:hidden block text-body-s text-ink_faint font-normal">{s.agency ?? ""}</span>
               </span>
               <span className="hidden sm:block truncate text-ink_muted">{s.agency ?? "--"}</span>
               <span className="text-right tabular-nums">{fmtInt(s.notices)}</span>
-              <span className="text-right tabular-nums">{s.workers > 0 ? fmtCompact(s.workers) : "--"}</span>
+              <span className="text-right tabular-nums">{fmtWorkers(s.workers)}</span>
               <span className="hidden sm:block text-right tabular-nums text-ink_muted">{s.coverage ?? "--"}</span>
             </Link>
           ))}

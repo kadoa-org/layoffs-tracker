@@ -4,18 +4,21 @@ import Masthead from "./Masthead";
 import AboutPage from "./pages/AboutPage";
 import CompaniesPage from "./pages/CompaniesPage";
 import CompanyPage from "./pages/CompanyPage";
+import MethodologyPage from "./pages/MethodologyPage";
+import NotFoundPage from "./pages/NotFoundPage";
 import NoticesPage from "./pages/NoticesPage";
 import OverviewPage from "./pages/OverviewPage";
 import { readPageData } from "./pageData";
 import StatePage from "./pages/StatePage";
 import StatesPage from "./pages/StatesPage";
+import { pageMeta } from "./seo";
 import { NavigationContext, navigate, useRoute } from "./router";
 import { useDatabase } from "./useDatabase";
 
 // Routes that need the full SQLite database. Overview + About render from
 // static JSON (overview.json) and pure markup, so Reddit visitors don't pay
 // the sql.js + full database download up front.
-const ROUTES_NEEDING_DB = new Set(["notices", "companies", "states", "company", "state"]);
+const ROUTES_NEEDING_DB = new Set(["notices", "companies", "states", "company", "state", "methodology"]);
 
 function LoadingScreen() {
   return (
@@ -49,7 +52,7 @@ function LoadingScreen() {
 export default function App({ initialPage = null }) {
   const route = useRoute(initialPage?.route);
   const needsDb = ROUTES_NEEDING_DB.has(route.name);
-  const matches = initialPage && ["name", "slug", "code"].every(key => initialPage.route[key] === route[key]);
+  const matches = initialPage && ["name", "slug", "code", "page"].every(key => initialPage.route[key] === route[key]);
   const initialData = matches ? initialPage.data : null;
   const { db, error } = useDatabase(needsDb && (!initialData || route.name === "notices"));
   const data = useMemo(() => initialData ?? (db ? readPageData(db, route) : null), [initialData, db, route]);
@@ -59,9 +62,10 @@ export default function App({ initialPage = null }) {
 
   useEffect(() => { window.scrollTo(0, 0); }, [route.name, route.slug, route.code, route.page]);
   useEffect(() => {
+    if (!needsDb || data) document.title = pageMeta(route, data).title;
     const link = document.head.querySelector('link[rel="canonical"]');
     if (link) link.href = `${window.location.origin}${window.location.pathname}`;
-  }, [route]);
+  }, [route, data, needsDb]);
 
   return (
     <NavigationContext value={navigate}>
@@ -70,11 +74,13 @@ export default function App({ initialPage = null }) {
         {needsDb && !data ? pendingContent(error) : <>
           {route.name === "overview" && <OverviewPage initialData={initialData} pendingContent={pendingContent} />}
           {route.name === "notices" && <NoticesPage db={db} initialData={data} error={error} />}
-          {route.name === "companies" && <CompaniesPage initialRows={data.rows} page={route.page} filters={route.query} />}
+          {route.name === "companies" && <CompaniesPage data={data} page={route.page} filters={route.query} />}
           {route.name === "states" && <StatesPage initialRows={data.rows} />}
-          {route.name === "company" && <CompanyPage slug={route.slug} initialRows={data.rows} />}
-          {route.name === "state" && <StatePage code={route.code} initialData={data} />}
+          {route.name === "company" && (data.company ? <CompanyPage key={route.slug} data={data} /> : <NotFoundPage />)}
+          {route.name === "state" && (data.meta ? <StatePage key={route.code} data={data} /> : <NotFoundPage />)}
+          {route.name === "methodology" && <MethodologyPage data={data} />}
           {route.name === "about" && <AboutPage />}
+          {route.name === "notfound" && <NotFoundPage />}
         </>}
         <SiteFooter current="layoffs" />
       </div>

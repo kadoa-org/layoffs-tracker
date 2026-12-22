@@ -1,93 +1,71 @@
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import NoticesTable from "../components/NoticesTable";
-import {
-  Card,
-  DownloadCsvButton,
-  downloadCsv,
-  fmtCompact,
-  fmtDate,
-  fmtInt,
-  Link,
-  noticesToCsv,
-  SectionHeader,
-  StatGrid,
-} from "../ui";
-import { query, queryOne } from "../useDatabase";
+import { DataTable } from "../kit";
+import { plural } from "../seo";
+import { stateName } from "../states";
+import { Card, DownloadCsvLink, fmtDate, fmtInt, fmtWorkers, Link, SectionHeader, StatGrid } from "../ui";
 
-export default function StatePage({ code, db, initialData }) {
+export default function StatePage({ data }) {
+  const { meta, rows, years, companies } = data;
   const [sort, setSort] = useState("-received_date");
-  // Pull pre-aggregated totals from the states table (43 rows) and only the
-  // first 500 filings for display.
-  const meta = useMemo(
-    () => initialData?.meta ?? queryOne(db, "SELECT agency, notices, workers, companies, last_filed FROM states WHERE state = ?", [code]),
-    [db, code, initialData],
-  );
-  const sorted = useMemo(
-    () =>
-      initialData?.rows ?? query(
-        db,
-        `SELECT id, state, company, city, county, num_affected,
-                received_date, effective_date, event_type
-         FROM notices
-         WHERE state = ?
-         ORDER BY received_date DESC NULLS LAST
-         LIMIT 500`,
-        [code],
-      ),
-    [db, code, initialData],
-  );
-
-  if (!meta) {
-    return (
-      <div className="dk-container page">
-        <p className="text-body-s text-ink_muted">
-          No notices found for state <code className="font-mono text-body-s bg-muted px-1 rounded">{code}</code>.{" "}
-          <Link to="/states">Back to states</Link>
-        </p>
-      </div>
-    );
-  }
+  const name = stateName(meta.state);
+  const isPartial = meta.notices > rows.length;
 
   return (
     <div className="dk-container page">
       <div className="page-intro">
         <p className="text-body-s text-ink_muted mb-2">
-          <Link to="/states" className="no-underline hover:underline">
-            States
-          </Link>{" "}
-          /
+          <Link to="/states" className="no-underline hover:underline">States</Link> /
         </p>
-        <h1 className="dk-h1" style={{ marginBottom: 2 }}>{code}</h1>
-        {meta?.agency && <p className="text-body-s text-ink_muted mt-1">{meta.agency}</p>}
+        <h1 className="dk-h1" style={{ marginBottom: 2 }}>{name} layoffs</h1>
+        <p className="mt-3 max-w-[720px]">
+          {plural(meta.notices, "WARN notice")} from {plural(meta.companies, "company", "companies")}, {meta.coverage}, as published by{" "}
+          {meta.source_url ? <a className="dk-link" href={meta.source_url}>{meta.agency}</a> : meta.agency}.
+          {meta.without_count > 0 && ` ${plural(meta.without_count, "notice")} ${meta.without_count === 1 ? "gives" : "give"} no worker count for the state.`}
+        </p>
       </div>
       <Card className="mb-[50px] overflow-hidden">
         <StatGrid
           items={[
-            { label: "Notices filed", value: fmtInt(meta.notices) },
-            { label: "Workers affected", value: meta.workers > 0 ? fmtCompact(meta.workers) : "--" },
-            { label: "Unique companies", value: fmtInt(meta.companies) },
+            { label: "Notices", value: fmtInt(meta.notices) },
+            { label: "Workers affected", value: fmtWorkers(meta.workers) },
+            { label: "Companies", value: fmtInt(meta.companies) },
             { label: "Latest filing", value: fmtDate(meta.last_filed) },
           ]}
         />
       </Card>
       <SectionHeader
-        title="Filings"
-        right={
-          <DownloadCsvButton
-            count={meta.notices}
-            onClick={() => {
-              const all = initialData?.rows ?? query(
-                db,
-                `SELECT company, state, city, county, num_affected, event_type, received_date, effective_date
-                 FROM notices WHERE state = ? ORDER BY received_date DESC NULLS LAST`,
-                [code],
-              );
-              downloadCsv(`us-layoffs-warn-${code.toLowerCase()}.csv`, noticesToCsv(all));
-            }}
-          />
-        }
+        title={isPartial ? `Latest ${fmtInt(rows.length)} notices` : "All notices"}
+        right={<DownloadCsvLink href={`/data/states/${meta.state}.csv`} count={meta.notices} />}
       />
-      <NoticesTable notices={sorted} sort={sort} setSort={setSort} limit={500} />
+      <NoticesTable notices={rows} sort={sort} setSort={setSort} sortable={!isPartial} />
+      {isPartial && <p className="mt-3"><Link to={`/notices?state=${meta.state}`}>Search all {fmtInt(meta.notices)} {name} notices</Link></p>}
+      <div className="grid gap-8 md:grid-cols-2 mt-[50px]">
+        <div>
+          <SectionHeader title="Companies with the most workers affected" />
+          <DataTable
+            rows={companies}
+            rowKey={(c) => c.slug}
+            columns={[
+              { key: "name", header: "Company", clamp: true, width: "56%", render: (c) => <Link to={`/company/${c.slug}`}>{c.name}</Link> },
+              { key: "notices", header: "Notices", align: "right", render: (c) => fmtInt(c.notices) },
+              { key: "workers", header: "Workers", align: "right", render: (c) => fmtWorkers(c.workers) },
+            ]}
+          />
+        </div>
+        <div>
+          <SectionHeader title="By year" />
+          <DataTable
+            rows={years}
+            rowKey={(y) => y.year}
+            columns={[
+              { key: "year", header: "Year", render: (y) => y.year },
+              { key: "notices", header: "Notices", align: "right", render: (y) => fmtInt(y.notices) },
+              { key: "workers", header: "Workers", align: "right", render: (y) => fmtWorkers(y.workers) },
+            ]}
+          />
+        </div>
+      </div>
     </div>
   );
 }

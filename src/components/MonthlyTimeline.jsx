@@ -7,7 +7,7 @@ import { fmtCompact, fmtDate, fmtInt, WarnSource } from "../ui";
 // Design notes:
 // - Aggregation switches with the visible range so bars stay readable:
 //     1y -> 12 monthly bars, 5y -> 60 monthly bars, All -> per-year bars.
-// - The chart should be informative as a static screenshot — the tooltip
+// - The chart should be informative as a static screenshot: the tooltip
 //   defaults to the most recent bucket; hovering overrides it.
 // - Mouseover is captured on a chart-wide overlay so 3-4px bars stay
 //   addressable, including on touch via tap.
@@ -230,7 +230,7 @@ export default function MonthlyTimeline({ timeline, height = HEIGHT, asOf }) {
           );
         })}
 
-        {/* "Today" marker — only when "today" is on-chart */}
+        {/* "Today" marker: only when "today" is on-chart */}
         {(() => {
           const todayKey = new Date(asOf ?? Date.now()).toISOString().slice(0, cfg.granularity === "year" ? 4 : 7);
           const idx = series.findIndex((s) => s.key === todayKey);

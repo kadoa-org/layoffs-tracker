@@ -11,7 +11,7 @@ export default function Leaderboard({ topLayoffs, totals, limit = 10, asOf }) {
   const [range, setRange] = useState("ytd");
   const currentYear = new Date(asOf ?? Date.now()).getUTCFullYear();
 
-  // `topLayoffs` is { ytd: [...], "12m": [...], all: [...] } — each is the
+  // `topLayoffs` is { ytd: [...], "12m": [...], all: [...] }: each is the
   // pre-ranked top-25 from the build step. Static, tiny, no DB needed.
   const rows = (topLayoffs?.[range] ?? []).slice(0, limit);
   const totalWorkers = totals?.[range] ?? 0;

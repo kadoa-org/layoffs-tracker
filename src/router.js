@@ -22,26 +22,26 @@ function stripBase(pathname) {
 export function parseRoute(pathname = window.location.pathname, search = window.location.search) {
   const segments = stripBase(pathname).replace(/^\//, "").split("/").filter(Boolean);
   const query = Object.fromEntries(new URLSearchParams(search));
+  const notFound = { name: "notfound", query };
   if (segments.length === 0) return { name: "overview", query };
-  if (segments[0] === "company" && segments[1])
+  if (segments[0] === "company" && segments.length === 2)
     return { name: "company", slug: decodeURIComponent(segments[1]), query };
-  if (segments[0] === "state" && segments[1])
+  if (segments[0] === "state" && segments.length === 2)
     return { name: "state", code: decodeURIComponent(segments[1]).toUpperCase(), query };
   if (segments[0] === "companies") {
     const page = segments.length === 1 ? 1 : /^\d+$/.test(segments[1]) ? Number(segments[1]) : NaN;
-    return { name: "companies", page: segments.length <= 2 && Number.isSafeInteger(page) && page > 0 ? page : null, query };
+    return segments.length <= 2 && Number.isSafeInteger(page) && page > 0 ? { name: "companies", page, query } : notFound;
   }
-  if (segments[0] === "states") return { name: "states", query };
-  if (segments[0] === "notices") return { name: "notices", query };
-  if (segments[0] === "about") return { name: "about", query };
-  return { name: "overview", query };
+  if (segments.length === 1 && ["states", "notices", "methodology", "about"].includes(segments[0])) return { name: segments[0], query };
+  return notFound;
 }
 
 export function useRoute(initialRoute) {
   const [route, setRoute] = useState(() => initialRoute ?? parseRoute());
   useEffect(() => {
     const onPop = () => setRoute(parseRoute());
-    onPop();
+    // The page was built without the query string. The 404 page stands for whatever address was asked for.
+    if (initialRoute?.name !== "notfound") onPop();
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);

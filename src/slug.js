@@ -1,7 +1,7 @@
 // Single source of truth for company URL slugs. Imported by the client (ui.jsx),
 // the DB builder (scripts/build-db.js), and the prerenderer (scripts/prerender.mjs)
 // so links, the indexed `notices.slug` column, and prerendered URLs are always
-// derived the same way. Keep this dependency-free — it's imported by plain node
+// derived the same way. Keep this dependency-free: it's imported by plain node
 // build scripts as well as the Vite browser bundle.
 //
 // Strips Inc/LLC/Corp/Ltd noise so links stay stable across filings of the same

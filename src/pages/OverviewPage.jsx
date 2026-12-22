@@ -4,7 +4,7 @@ import MonthlyTimeline from "../components/MonthlyTimeline";
 import NoticesTable from "../components/NoticesTable";
 import SectorChart from "../components/SectorChart";
 import { ChangeTag, KeyFigures } from "../kit";
-import { STATE_NAMES } from "../states";
+import { stateName } from "../states";
 import { useNavigate } from "../router";
 import { companyPath, fmtDate, fmtInt, Link, SectionHeader } from "../ui";
 
@@ -22,7 +22,7 @@ function MapLoader(props) {
 }
 
 // The Overview page is the Reddit landing experience. It deliberately doesn't
-// touch sql.js — we fetch a small pre-aggregated JSON (~7 KB gzipped) instead,
+// touch sql.js: we fetch a small pre-aggregated JSON (~7 KB gzipped) instead,
 // so the first paint costs ~80 KB on the wire and ~4 MB JS heap. SQLite is
 // loaded only when the user navigates to a deeper page.
 function useOverview(initialData) {
@@ -82,7 +82,7 @@ export default function OverviewPage({ pendingContent, initialData }) {
               h.recentLargest && {
                 label: "Largest layoff, past 30 days",
                 value: <Link to={companyPath(h.recentLargest.company)}>{h.recentLargest.company}</Link>,
-                note: `${fmtInt(h.recentLargest.workers)} workers, ${STATE_NAMES[h.recentLargest.state] ?? h.recentLargest.state}, ${fmtDate(h.recentLargest.date)}`,
+                note: `${fmtInt(h.recentLargest.workers)} workers, ${stateName(h.recentLargest.state)}, ${fmtDate(h.recentLargest.date)}`,
               },
               h.topFiler && {
                 label: "Most notices, past 12 months",
@@ -91,7 +91,7 @@ export default function OverviewPage({ pendingContent, initialData }) {
               },
               h.risingState && {
                 label: "Fastest-rising state",
-                value: <Link to={`/state/${h.risingState.state}`}>{STATE_NAMES[h.risingState.state] ?? h.risingState.state}</Link>,
+                value: <Link to={`/state/${h.risingState.state}`}>{stateName(h.risingState.state)}</Link>,
                 note: <><ChangeTag value={h.risingState.change} size="small" /> to {fmtInt(h.risingState.workers)} workers</>,
               },
             ]}

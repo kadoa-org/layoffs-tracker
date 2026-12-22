@@ -6,7 +6,7 @@ import "./index.css";
 const root = document.getElementById("root");
 const element = document.getElementById("page-data");
 const embedded = element ? JSON.parse(element.textContent) : null;
-const initialPage = embedded?.pathname === window.location.pathname.replace(/\/$/, "") ? embedded : null;
+const initialPage = embedded?.route.name === "notfound" || embedded?.pathname === window.location.pathname.replace(/\/$/, "") ? embedded : null;
 const app = <App initialPage={initialPage} />;
 if (initialPage) hydrateRoot(root, app);
 else createRoot(root).render(app);

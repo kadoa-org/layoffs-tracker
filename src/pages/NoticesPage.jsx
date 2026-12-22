@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import FilterBar, { defaultFilters, FILTER_KEYS, QUERY_DEFAULTS } from "../components/FilterBar";
 import NoticesTable from "../components/NoticesTable";
+import { NOTICE_COLUMNS } from "../csv";
 import { useQueryState } from "../router";
 import { DownloadCsvButton, downloadCsv, fmtInt, noticesToCsv, SectionHeader } from "../ui";
 import { query, queryOne } from "../useDatabase";
@@ -42,8 +43,8 @@ const SORT_MAP = {
 };
 
 // Translate the filter object into a (sql, params) pair that runs against the
-// notices table. Filtering is pushed into SQLite — the page only materializes
-// the LIMIT 500 display slice and a scalar COUNT(*), never the full 47K rows.
+// notices table. Filtering is pushed into SQLite: the page only materializes
+// the LIMIT 500 display slice and a scalar COUNT(*), never every row.
 function buildWhere(f) {
   const where = [];
   const params = [];
@@ -117,7 +118,7 @@ export default function NoticesPage({ db, initialData, error }) {
   };
 
   // Pull the list of distinct states once for the FilterBar dropdown.
-  // The states table is 43 rows; no need to scan notices.
+  // The states table is small; no need to scan notices.
   const stateOptions = useMemo(() => initialData?.states ?? query(db, "SELECT state FROM states ORDER BY state").map((r) => r.state), [db, initialData]);
 
   const { rows, total } = useMemo(() => {
@@ -126,8 +127,8 @@ export default function NoticesPage({ db, initialData, error }) {
     const orderBy = SORT_MAP[sort] ?? SORT_MAP.received_date;
     const rows = query(
       db,
-      `SELECT id, state, company, city, county, num_affected,
-              received_date, effective_date, event_type
+      `SELECT id, state, company, city, num_affected, received_date, effective_date, event_type,
+              company_count, amended_date, source_url
        FROM notices
        ${clause}
        ORDER BY ${orderBy}
@@ -148,7 +149,7 @@ export default function NoticesPage({ db, initialData, error }) {
     const orderBy = SORT_MAP[sort] ?? SORT_MAP["-received_date"];
     const all = query(
       db,
-      `SELECT company, state, city, county, num_affected, event_type, received_date, effective_date
+      `SELECT ${NOTICE_COLUMNS.map(([key]) => key).join(", ")}
        FROM notices ${clause} ORDER BY ${orderBy}`,
       params,
     );

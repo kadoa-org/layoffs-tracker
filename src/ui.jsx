@@ -43,7 +43,7 @@ export function SortHeader({ label, sortKey, sort, setSort, align = "left" }) {
   );
 }
 
-// Official state WARN disclosure pages — the source each notice links back to.
+// Official state WARN disclosure pages: the source each notice links back to.
 export const STATE_WARN_URL = {
   CA: "https://edd.ca.gov/en/jobs_and_training/Layoff_Services_WARN/",
   TX: "https://www.twc.texas.gov/data-reports/warn-notice",
@@ -60,6 +60,7 @@ export const STATE_WARN_URL = {
   KY: "https://kcc.ky.gov/employer/Pages/Business-Downsizing-Assistance---WARN.aspx",
   AL: "https://workforce.alabama.gov/warn-list/",
   MD: "https://labor.maryland.gov/employment/warn.shtml",
+  HI: "https://labor.hawaii.gov/wdc/real-time-warn-updates/",
   ID: "https://www.labor.idaho.gov/businesses/layoff-assistance/",
   LA: "https://www2.laworks.net/Downloads/Downloads_WFD.asp",
   NM: "https://www.dws.state.nm.us/Rapid-Response",
@@ -95,8 +96,11 @@ export const STATE_WARN_URL = {
 
 export function fmtInt(n) {
   if (!n && n !== 0) return "--";
-  return n.toLocaleString();
+  return n.toLocaleString("en-US");
 }
+
+/** A worker count. A missing one is unknown, never 0. */
+export const fmtWorkers = (n) => (n == null ? "Unknown" : fmtInt(n));
 
 // Compact worker count: 12,453 -> "12.5K", 1,761 -> "1.8K", 421 -> "421"
 export function fmtCompact(n) {
@@ -134,7 +138,7 @@ export function fmtDate(iso) {
 
 // Categorical chip. Lightly-rounded squares, regular weight, translucent backgrounds.
 export function Pill({ tone = "neutral", children }) {
-  // Alias onto the kit Tag — one tag implementation across micropages.
+  // Alias onto the kit Tag: one tag implementation across micropages.
   const map = {
     neutral: "grey",
     blue: "blue",
@@ -162,7 +166,7 @@ export function statePill(state) {
   return { tone: "neutral", label: state };
 }
 
-// The one-line source under every chart card. Coverage and method live on the About page.
+// The one-line source under every chart card. Coverage and method live on the Methodology page.
 export function WarnSource({ naics = false }) {
   return (
     <>
@@ -240,33 +244,7 @@ export function Segmented({ value, onChange, options, size = "default" }) {
 // stay byte-identical. See src/slug.js.
 export { companyPath, companySlug } from "./slug";
 
-// ── CSV export ────────────────────────────────────────────────────────────────
-// The dataset is open, so every view offers a download of exactly what's shown.
-// Canonical, analysis-ready columns in a fixed order (raw event_type so the CSV
-// is machine-friendly, not the UI label).
-const CSV_COLUMNS = [
-  ["company", "company"],
-  ["state", "state"],
-  ["city", "city"],
-  ["county", "county"],
-  ["num_affected", "workers_affected"],
-  ["event_type", "type"],
-  ["received_date", "filed_date"],
-  ["effective_date", "effective_date"],
-];
-
-function csvCell(value) {
-  if (value == null) return "";
-  const s = String(value);
-  // Quote anything with a comma, quote, or newline; double internal quotes (RFC 4180).
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
-export function noticesToCsv(rows) {
-  const header = CSV_COLUMNS.map(([, label]) => label).join(",");
-  const body = rows.map((r) => CSV_COLUMNS.map(([key]) => csvCell(r[key])).join(","));
-  return [header, ...body].join("\r\n");
-}
+export { noticesToCsv } from "./csv";
 
 export function downloadCsv(filename, csv) {
   // Excel reads UTF-8 cleanly with a BOM; harmless elsewhere.
@@ -281,24 +259,30 @@ export function downloadCsv(filename, csv) {
   URL.revokeObjectURL(url);
 }
 
-// Reusable "Download CSV" button. `count` (optional) shows how many rows the
-// download will contain, so users know it's the full filtered set, not a page.
+const DownloadIcon = () => (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+    <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+const downloadLabel = (count) => `Download CSV${count != null ? ` · ${fmtInt(count)}` : ""}`;
+
+// "Download CSV" for rows the page holds. `count` says how many rows the file will have.
 export function DownloadCsvButton({ onClick, count }) {
   return (
     <button type="button" onClick={onClick} className="dk-btn">
-      <svg
-        width="13"
-        height="13"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        aria-hidden="true"
-      >
-        <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-      <span>Download CSV{count != null ? ` · ${fmtInt(count)}` : ""}</span>
+      <DownloadIcon />
+      <span>{downloadLabel(count)}</span>
     </button>
+  );
+}
+
+// The same for a file the build wrote.
+export function DownloadCsvLink({ href, count }) {
+  return (
+    <a href={withBase(href)} download className="dk-btn">
+      <DownloadIcon />
+      <span>{downloadLabel(count)}</span>
+    </a>
   );
 }
 

@@ -1,381 +1,174 @@
-// Render real dataset pages with embedded initial data, metadata and crawlable links.
-
+// Writes every page as static HTML with its data, title, description and structured data, then the per-state CSV
+// files, the sitemap, robots.txt and the 404 page.
 import fs from "node:fs";
-import { createServer } from "vite";
-import initSqlJs from "sql.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { companySlug } from "../src/slug.js";
-import { readCompanyDirectory, COMPANIES_PER_PAGE, companiesPath } from "../src/companyDirectory.js";
+import initSqlJs from "sql.js";
+import { createServer } from "vite";
+import { COMPANIES_PER_PAGE, companiesPath, readCompanyDirectory } from "../src/companyDirectory.js";
+import { noticesToCsv } from "../src/csv.js";
+import { isCompanyIndexed, SITE } from "../src/seo.js";
+import { stateName } from "../src/states.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const DIST = path.join(ROOT, "dist", "layoffs"); // vite outDir (site lives under /layoffs/)
+const OUTPUT = path.join(ROOT, "dist");
+const DIST = path.join(OUTPUT, "layoffs"); // the site lives under /layoffs/
 const DATA = path.join(ROOT, "public", "data");
-const PREFIX = "/layoffs"; // public path prefix behind the www.kadoa.com reverse proxy
-const BASE = `https://www.kadoa.com${PREFIX}`;
+const PREFIX = "/layoffs";
+const PAGE_BYTES_MAX = 2_000_000;
 
-const esc = (s) =>
-  String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+const loadJson = (name) => JSON.parse(fs.readFileSync(path.join(DATA, name), "utf8"));
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-// BreadcrumbList JSON-LD from [label, absoluteUrl] pairs (Home › Section › entity).
-const crumbLd = (crumbs) => ({
+const notices = loadJson("notices.json");
+const states = loadJson("states.json");
+const overview = loadJson("overview.json");
+const exportDay = loadJson("stats.json").generatedAt.slice(0, 10);
+
+/** The day the data on a page last changed: its newest notice, amendment or addition, never later than the export. */
+function lastChange(rows) {
+  let newest = null;
+  for (const n of rows) {
+    for (const day of [n.first_seen, n.amended_date, n.received_date]) {
+      if (day && day <= exportDay && (!newest || day > newest)) newest = day;
+    }
+  }
+  return newest;
+}
+
+const groupBy = (rows, key) => {
+  const groups = new Map();
+  for (const row of rows) {
+    if (!groups.has(row[key])) groups.set(row[key], []);
+    groups.get(row[key]).push(row);
+  }
+  return groups;
+};
+const bySlug = groupBy(notices, "slug");
+const byState = groupBy(notices, "state");
+
+const breadcrumbs = (crumbs) => ({
   "@context": "https://schema.org",
   "@type": "BreadcrumbList",
-  itemListElement: crumbs.map(([name, item], i) => ({ "@type": "ListItem", position: i + 1, name, item })),
+  itemListElement: crumbs.map(([name, item], i) => ({ "@type": "ListItem", position: i + 1, name, item: `${SITE}${item}` })),
 });
 
-const STATE_NAMES = {
-  AL: "Alabama",
-  AK: "Alaska",
-  AZ: "Arizona",
-  AR: "Arkansas",
-  CA: "California",
-  CO: "Colorado",
-  CT: "Connecticut",
-  DE: "Delaware",
-  DC: "Washington DC",
-  FL: "Florida",
-  GA: "Georgia",
-  HI: "Hawaii",
-  ID: "Idaho",
-  IL: "Illinois",
-  IN: "Indiana",
-  IA: "Iowa",
-  KS: "Kansas",
-  KY: "Kentucky",
-  LA: "Louisiana",
-  ME: "Maine",
-  MD: "Maryland",
-  MA: "Massachusetts",
-  MI: "Michigan",
-  MN: "Minnesota",
-  MS: "Mississippi",
-  MO: "Missouri",
-  MT: "Montana",
-  NE: "Nebraska",
-  NV: "Nevada",
-  NH: "New Hampshire",
-  NJ: "New Jersey",
-  NM: "New Mexico",
-  NY: "New York",
-  NC: "North Carolina",
-  ND: "North Dakota",
-  OH: "Ohio",
-  OK: "Oklahoma",
-  OR: "Oregon",
-  PA: "Pennsylvania",
-  RI: "Rhode Island",
-  SC: "South Carolina",
-  SD: "South Dakota",
-  TN: "Tennessee",
-  TX: "Texas",
-  UT: "Utah",
-  VT: "Vermont",
-  VA: "Virginia",
-  WA: "Washington",
-  WV: "West Virginia",
-  WI: "Wisconsin",
-  WY: "Wyoming",
-};
-
-const fmtInt = (n) => Number(n ?? 0).toLocaleString("en-US");
-
-function loadJson(name) {
-  return JSON.parse(fs.readFileSync(path.join(DATA, name), "utf8"));
+function datasetSchema(name, description, url, csv) {
+  // Google rejects a Dataset whose description is shorter than 50 characters.
+  if (description.length < 50) throw new Error(`Dataset description for ${url} is too short: ${description}`);
+  return {
+    "@context": "https://schema.org",
+    "@type": "Dataset",
+    name,
+    description,
+    url: `${SITE}${url}`,
+    creator: { "@type": "Organization", name: "Kadoa", url: "https://www.kadoa.com" },
+    license: "https://creativecommons.org/licenses/by/4.0/",
+    ...(csv ? { distribution: { "@type": "DataDownload", encodingFormat: "text/csv", contentUrl: `${SITE}${csv}` } } : {}),
+  };
 }
 
-const plural = (n, word) => `${fmtInt(n)} ${word}${n === 1 ? "" : "s"}`;
+const SQL = await initSqlJs();
+const db = new SQL.Database(fs.readFileSync(path.join(DATA, "layoffs.db")));
+const companies = readCompanyDirectory(db);
 
-// schema.org/Dataset description must be 50-5000 characters or Google rejects
-// the item outright. Short company names put the old one-liners at 43-49 chars
-// ("Visa: 7 WARN filings, 884 workers affected."), which invalidated 330 items.
-// Fail the build rather than ship markup Google will throw away.
-const DATASET_DESC_MIN = 50;
-const datasetDesc = (text, label) => {
-  if (text.length < DATASET_DESC_MIN) {
-    throw new Error(`Dataset description for ${label} is ${text.length} chars, needs >= ${DATASET_DESC_MIN}: ${text}`);
+/** Every page: its path, whether search engines should index it, the day its data changed and its structured data. */
+function listPages() {
+  const newest = lastChange(notices);
+  const pages = [
+    { path: "", indexed: true, lastmod: newest, schemas: [datasetSchema("US WARN Act layoff notices", "WARN Act notices of layoffs and plant closures from US state labor departments, by month and state.", "", "/data/monthly.csv")] },
+    { path: "/notices", indexed: true, lastmod: newest },
+    { path: "/states", indexed: true, lastmod: newest },
+    { path: "/methodology", indexed: true, lastmod: newest },
+    { path: "/about", indexed: true },
+  ];
+  const directoryPages = Math.max(1, Math.ceil(companies.length / COMPANIES_PER_PAGE));
+  for (let p = 1; p <= directoryPages; p++) {
+    // Later pages only lead crawlers to the company pages.
+    pages.push({ path: companiesPath(p), indexed: p === 1, lastmod: newest });
   }
-  return text;
-};
-
-// A crawler-visible notices table. This is the substantive, unique content that
-// keeps company pages from being thin one-line soft-404s: the same notices the
-// live SPA renders, in static HTML.
-const NOTICE_ROWS_CAP = 500; // ponytail: a handful of brands have 300+ filings; cap the page, raise if needed.
-function noticesTable(rows) {
-  const head = "<tr><th>Filed</th><th>Effective</th><th>State</th><th>City</th><th>Workers</th><th>Type</th></tr>";
-  const body = rows
-    .slice(0, NOTICE_ROWS_CAP)
-    .map(
-      (n) =>
-        `<tr><td>${esc(n.received_date ?? "")}</td><td>${esc(n.effective_date ?? "")}</td><td>${esc(n.state ?? "")}</td><td>${esc(n.city ?? "")}</td><td>${esc(fmtInt(n.num_affected ?? 0))}</td><td>${esc(n.event_type ?? "")}</td></tr>`,
-    )
-    .join("");
-  const more =
-    rows.length > NOTICE_ROWS_CAP ? `<p>Showing ${fmtInt(NOTICE_ROWS_CAP)} of ${fmtInt(rows.length)} notices.</p>` : "";
-  return `<table><thead>${head}</thead><tbody>${body}</tbody></table>${more}`;
-}
-
-async function buildRoutes() {
-  const states = loadJson("states.json");
-  const companies = loadJson("companies.json");
-  const notices = loadJson("notices.json");
-  const routes = [];
-
-  // Group notices by slug exactly as the client (companySlug) and DB do, so the
-  // prerendered page matches what the SPA renders after hydration.
-  const noticesBySlug = new Map();
-  for (const n of notices) {
-    const slug = companySlug(n.company);
-    if (!slug || slug === "unknown") continue;
-    if (!noticesBySlug.has(slug)) noticesBySlug.set(slug, []);
-    noticesBySlug.get(slug).push(n);
-  }
-  // Best display name per slug: the companies.json row with the most notices
-  // (several raw canon rows can collapse to one slug, e.g. Boeing / The Boeing Co).
-  const nameBySlug = new Map();
-  for (const c of companies) {
-    const slug = companySlug(c.name);
-    if (!slug || slug === "unknown") continue;
-    const prev = nameBySlug.get(slug);
-    if (!prev || (c.notices ?? 0) > prev.notices) nameBySlug.set(slug, { name: c.name, notices: c.notices ?? 0 });
-  }
-
-  // Full company index (one entry per emitted company page), ranked by workers.
-  // Paginated below so every company page has an incoming internal link — the
-  // fix for the "orphan pages" Site Audit error (companies were sitemap-only).
-  const SQL = await initSqlJs();
-  const db = new SQL.Database(fs.readFileSync(path.join(DATA, "layoffs.db")));
-  const allCompanies = readCompanyDirectory(db);
-  db.close();
-  const companyPageCount = Math.max(1, Math.ceil(allCompanies.length / COMPANIES_PER_PAGE));
-  const stateLinks = states
-    .map(
-      (s) =>
-        `<li><a href="${PREFIX}/state/${s.state}">${esc(STATE_NAMES[s.state] ?? s.state)}</a> — ${plural(s.notices, "notice")}</li>`,
-    )
-    .join("");
-
-  routes.push(
-    {
-      path: "/notices",
-      title: "All WARN Notices - Searchable US Layoff Filings | US Layoffs Tracker",
-      description:
-        "Every WARN Act notice on file: company, state, workers affected, filing and effective dates. Searchable, sortable, updated daily from state labor departments.",
-      h1: "All WARN Act Notices",
-      body: `<p>Every US WARN Act layoff and plant-closure notice on file — searchable by company, state, workers affected, and filing date, updated daily from state labor departments. Browse <a href="${PREFIX}/companies">by company</a> or <a href="${PREFIX}/states">by state</a>.</p>`,
-    },
-    {
-      path: "/states",
-      title: "Layoffs by State - WARN Notices for All Reporting States | US Layoffs Tracker",
-      description:
-        "WARN Act layoff notices by state: notice counts, workers affected, and coverage windows for 46 reporting states.",
-      h1: "Layoffs by State",
-      body: `<p>WARN Act layoff notices by state — notice counts, workers affected, and coverage windows for every reporting state:</p><ul>${stateLinks}</ul>`,
-    },
-    {
-      path: "/about",
-      title: "About the Data - How WARN Act Reporting Works | US Layoffs Tracker",
-      description:
-        "What the WARN Act requires, which states report, how this open dataset is collected from state labor departments, and its coverage back to 1987.",
-      h1: "About This Data",
-      body: `<p>The Worker Adjustment and Retraining Notification (WARN) Act requires employers to file advance notice of mass layoffs and plant closures. There is no national feed — each state publishes its own notices, which this open dataset collects and normalizes from state labor departments, with coverage back to 1987.</p>`,
-    },
-  );
-
-  // Page 1 retains /companies; later pages use the same 300-row partitions
-  // as the interactive directory.
-  for (let p = 1; p <= companyPageCount; p++) {
-    const chunk = allCompanies.slice((p - 1) * COMPANIES_PER_PAGE, p * COMPANIES_PER_PAGE);
-    const links = chunk
-      .map(
-        (c) =>
-          `<li><a href="${PREFIX}/company/${c.slug}">${esc(c.name)}</a> — ${plural(c.notices, "notice")}, ${fmtInt(c.workers)} workers</li>`,
-      )
-      .join("");
-    const nav = [
-      p > 1 ? `<a href="${PREFIX}${companiesPath(p - 1)}">← Previous</a>` : "",
-      `Page ${fmtInt(p)} of ${fmtInt(companyPageCount)}`,
-      p < companyPageCount ? `<a href="${PREFIX}${companiesPath(p + 1)}">Next →</a>` : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    const from = (p - 1) * COMPANIES_PER_PAGE + 1;
-    const intro =
-      p === 1
-        ? `<p>WARN notice history for ${fmtInt(allCompanies.length)} companies — notices, workers affected, and filing dates back to 1987, ranked by workers affected. Also browse <a href="${PREFIX}/notices">all WARN notices</a>, <a href="${PREFIX}/states">by state</a>, or <a href="${PREFIX}/about">about this dataset</a>.</p>`
-        : `<p>Companies ${fmtInt(from)}–${fmtInt(from + chunk.length - 1)} of ${fmtInt(allCompanies.length)}, ranked by workers affected.</p>`;
-    routes.push({
-      path: companiesPath(p),
-      title:
-        p === 1
-          ? "Layoffs by Company - WARN Notice History | US Layoffs Tracker"
-          : `Layoffs by Company - Page ${p} of ${companyPageCount} | US Layoffs Tracker`,
-      description:
-        p === 1
-          ? "WARN notice history for 28,000+ companies: total notices, workers affected, states, and filing dates back to 1987."
-          : `US layoff WARN notices by company, page ${p} of ${companyPageCount}, ranked by workers affected.`,
-      h1: p === 1 ? "Layoffs by Company" : `Layoffs by Company — Page ${p}`,
-      body: `${intro}<ul>${links}</ul><nav>${nav}</nav>`,
-      crumbs:
-        p === 1
-          ? undefined
-          : [
-              ["Home", BASE],
-              ["Companies", `${BASE}/companies`],
-              [`Page ${p}`, `${BASE}${companiesPath(p)}`],
-            ],
-    });
-  }
-
-  for (const s of states) {
-    const full = STATE_NAMES[s.state] ?? s.state;
-    routes.push({
-      path: `/state/${s.state}`,
-      title: `${full} WARN Notices - ${fmtInt(s.notices)} Layoff Filings | US Layoffs Tracker`,
-      description: `${full} layoffs under the WARN Act: ${fmtInt(s.notices)} notices affecting ${fmtInt(s.workers)} workers across ${fmtInt(s.companies)} companies (${s.coverage}). Source: ${s.agency}.`,
-      h1: `${full} WARN Notices & Layoffs`,
-      body: `<p>${esc(full)} has ${fmtInt(s.notices)} WARN Act notices on file affecting ${fmtInt(s.workers)} workers across ${fmtInt(s.companies)} companies, covering ${esc(s.coverage)}. Data sourced from ${esc(s.agency)}.</p>`,
-      jsonLd: {
-        "@context": "https://schema.org",
-        "@type": "Dataset",
-        name: `${full} WARN Act layoff notices`,
-        description: datasetDesc(
-          `Every WARN Act layoff notice filed in ${full}: ${plural(s.notices, "notice")} affecting ${fmtInt(s.workers)} workers across ${plural(s.companies, "company").replace("companys", "companies")}, covering ${s.coverage}. Sourced from ${s.agency} and refreshed daily.`,
-          `state ${s.state}`,
-        ),
-        url: `${BASE}/state/${s.state}`,
-        creator: { "@type": "Organization", name: "Kadoa", url: "https://www.kadoa.com" },
-        license: "https://creativecommons.org/licenses/by/4.0/",
-      },
-      crumbs: [
-        ["Home", BASE],
-        ["States", `${BASE}/states`],
-        [full, `${BASE}/state/${s.state}`],
+  for (const { state } of states) {
+    const name = stateName(state);
+    const url = `/state/${state}`;
+    pages.push({
+      path: url,
+      indexed: true,
+      lastmod: lastChange(byState.get(state)),
+      schemas: [
+        datasetSchema(`${name} WARN Act layoff notices`, `WARN Act notices of layoffs and plant closures published by the state of ${name}, updated daily.`, url, `/data/states/${state}.csv`),
+        breadcrumbs([["Home", ""], ["States", "/states"], [name, url]]),
       ],
     });
   }
-
-  // One page per slug that actually has notices — guarantees every emitted page
-  // is substantive (>=1 notice) and matches the live SPA's slug grouping.
-  for (const [slug, rows] of noticesBySlug) {
-    const name = nameBySlug.get(slug)?.name ?? rows[0].company;
-    const sorted = [...rows].sort((a, b) => (b.received_date ?? "").localeCompare(a.received_date ?? ""));
-    const workers = rows.reduce((acc, n) => acc + (n.num_affected ?? 0), 0);
-    const stateCount = new Set(rows.map((n) => n.state).filter(Boolean)).size;
-    const filed = rows
-      .map((n) => n.received_date)
-      .filter(Boolean)
-      .sort();
-    const firstYear = (filed[0] ?? "").slice(0, 4);
-    const lastYear = (filed[filed.length - 1] ?? "").slice(0, 4);
-    const span =
-      firstYear && lastYear ? (firstYear === lastYear ? ` in ${firstYear}` : `, from ${firstYear} to ${lastYear}`) : "";
-    routes.push({
-      path: `/company/${slug}`,
-      title: `${name} Layoffs - ${plural(rows.length, "WARN Notice")} | US Layoffs Tracker`,
-      description: `${name} has filed ${plural(rows.length, "WARN notice")} affecting ${fmtInt(workers)} workers in ${plural(stateCount, "state")}${span}. See dates, locations, and the full WARN Act filing history.`,
-      h1: `${name} Layoffs & WARN Notices`,
-      body: `<p>${esc(name)} has filed ${plural(rows.length, "WARN Act notice")} affecting ${fmtInt(workers)} workers in ${plural(stateCount, "state")}${esc(span)}.</p>${noticesTable(sorted)}`,
-      jsonLd: {
-        "@context": "https://schema.org",
-        "@type": "Dataset",
-        name: `${name} WARN Act layoff notices`,
-        description: datasetDesc(
-          `Every WARN Act layoff notice filed by ${name}: ${plural(rows.length, "notice")} affecting ${fmtInt(workers)} workers in ${plural(stateCount, "state")}${span}, with filing dates and locations. Sourced from official state WARN filings and refreshed daily.`,
-          `company ${slug}`,
-        ),
-        url: `${BASE}/company/${slug}`,
-        creator: { "@type": "Organization", name: "Kadoa", url: "https://www.kadoa.com" },
-        license: "https://creativecommons.org/licenses/by/4.0/",
-      },
-      crumbs: [
-        ["Home", BASE],
-        ["Companies", `${BASE}/companies`],
-        [name, `${BASE}/company/${slug}`],
-      ],
+  for (const { slug, name } of companies) {
+    const rows = bySlug.get(slug);
+    const url = `/company/${slug}`;
+    pages.push({
+      path: url,
+      indexed: isCompanyIndexed(slug, rows, exportDay),
+      lastmod: lastChange(rows),
+      schemas: [breadcrumbs([["Home", ""], ["Companies", "/companies"], [name, url]])],
     });
   }
-
-  return routes;
+  return pages;
 }
 
-function renderRoute(template, route) {
-  const url = `${BASE}${route.path}`;
-  // Use function replacements throughout: values containing `$` + digits would
-  // be read as capture-group refs ($1/$2) in a replacement STRING, corrupting
-  // output. A function return is emitted literally, so `$` is never special.
-  let html = template
-    .replace(/<title>[^<]*<\/title>/, () => `<title>${esc(route.title)}</title>`)
-    .replace(/(<meta\s+name="description"\s+content=")[^"]*(")/s, (_m, a, b) => `${a}${esc(route.description)}${b}`)
-    .replace(/(<link rel="canonical" href=")[^"]*(")/, (_m, a, b) => `${a}${url}${b}`)
-    .replace(/(<meta property="og:url" content=")[^"]*(")/, (_m, a, b) => `${a}${url}${b}`)
-    .replace(/(<meta property="og:title" content=")[^"]*(")/, (_m, a, b) => `${a}${esc(route.title)}${b}`)
-    .replace(
-      /(<meta\s+property="og:description"\s+content=")[^"]*(")/s,
-      (_m, a, b) => `${a}${esc(route.description)}${b}`,
-    )
-    .replace(/(<meta name="twitter:title" content=")[^"]*(")/, (_m, a, b) => `${a}${esc(route.title)}${b}`)
-    .replace(
-      /(<meta\s+name="twitter:description"\s+content=")[^"]*(")/s,
-      (_m, a, b) => `${a}${esc(route.description)}${b}`,
-    );
+// Replacements are functions, since a "$1" in a company name would otherwise be read as a group reference.
+const setAttribute = (html, tag, value) => {
+  const pattern = new RegExp(`(<(?:meta|link)\\s+${tag}\\s+(?:content|href)=")[^"]*(")`);
+  if (!pattern.test(html)) throw new Error(`index.html has no ${tag}`);
+  return html.replace(pattern, (_match, before, after) => `${before}${esc(value)}${after}`);
+};
 
-  const schemas = [route.jsonLd, route.crumbs && crumbLd(route.crumbs)].filter(Boolean);
-  if (schemas.length) {
-    const tags = schemas.map((s) => `<script type="application/ld+json">${JSON.stringify(s)}</script>`).join("");
-    html = html.replace("</head>", `${tags}</head>`);
-  }
+const server = await createServer({ configFile: false, root: ROOT, base: `${PREFIX}/`, esbuild: { jsx: "automatic" }, server: { middlewareMode: true, hmr: false }, optimizeDeps: { noDiscovery: true }, logLevel: "error" });
+const { renderPage, parseRoute, readPageData, pageMeta } = await server.ssrLoadModule("/src/renderPage.jsx");
+const template = fs.readFileSync(path.join(DIST, "index.html"), "utf8");
+
+function renderHtml(page) {
+  const pathname = PREFIX + page.path;
+  const route = parseRoute(pathname, "");
+  const data = route.name === "overview" ? overview : readPageData(db, route);
+  const { title, description } = pageMeta(route, data);
+  let html = template.replace(/<title>[^<]*<\/title>/, () => `<title>${esc(title)}</title>`);
+  for (const tag of ['name="description"', 'property="og:description"', 'name="twitter:description"']) html = setAttribute(html, tag, description);
+  for (const tag of ['property="og:title"', 'name="twitter:title"']) html = setAttribute(html, tag, title);
+  for (const tag of ['rel="canonical"', 'property="og:url"']) html = setAttribute(html, tag, SITE + page.path);
+  const head = [
+    page.indexed ? "" : '<meta name="robots" content="noindex, follow" />',
+    ...(page.schemas ?? []).map((schema) => `<script type="application/ld+json">${JSON.stringify(schema).replace(/</g, "\\u003c")}</script>`),
+  ].join("");
+  const initialPage = { pathname, route, data };
+  const payload = JSON.stringify(initialPage).replace(/</g, "\\u003c");
+  html = html
+    .replace("</head>", () => `${head}</head>`)
+    .replace('<div id="root"></div>', () => `<div id="root">${renderPage(initialPage)}</div><script id="page-data" type="application/json">${payload}</script>`);
+  if (Buffer.byteLength(html) > PAGE_BYTES_MAX) throw new Error(`${pathname} is ${Buffer.byteLength(html)} bytes, more than ${PAGE_BYTES_MAX}`);
   return html;
 }
 
-const server = await createServer({ configFile: false, root: ROOT, base: "/layoffs/", esbuild: { jsx: "automatic" }, server: { middlewareMode: true, hmr: false }, optimizeDeps: { noDiscovery: true }, logLevel: "error" });
-const { renderPage, parseRoute, readPageData } = await server.ssrLoadModule("/src/renderPage.jsx");
-const SQL = await initSqlJs();
-const renderDb = new SQL.Database(fs.readFileSync(path.join(DATA, "layoffs.db")));
-const overview = loadJson("overview.json");
-const directory = readCompanyDirectory(renderDb);
-function injectPage(html, routePath) {
-  const pathname = PREFIX + routePath;
-  const route = parseRoute(pathname, "");
-  const data = route.name === "overview" ? overview : route.name === "companies" ? { rows: directory } : readPageData(renderDb, route);
-  const initialPage = { pathname, route, data };
-  const payload = JSON.stringify(initialPage).replace(/</g, "\\u003c");
-  return html.replace('<div id="root"></div>', () => `<div id="root">${renderPage(initialPage)}</div><script id="page-data" type="application/json">${payload}</script>`);
-}
-
-const template = fs.readFileSync(path.join(DIST, "index.html"), "utf8");
-const routes = await buildRoutes();
-
-let written = 0;
-for (const r of routes) {
-  const dir = path.join(DIST, r.path.slice(1));
+const pages = listPages();
+for (const page of pages) {
+  const dir = path.join(DIST, page.path.slice(1));
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "index.html"), injectPage(renderRoute(template, r), r.path));
-  written++;
+  fs.writeFileSync(path.join(dir, "index.html"), renderHtml(page));
 }
-
-fs.writeFileSync(path.join(DIST, "index.html"), injectPage(template, ""));
-renderDb.close();
+// Vercel answers every address without a file with this page and status 404.
+fs.writeFileSync(path.join(OUTPUT, "404.html"), renderHtml({ path: "/404", indexed: false }));
+db.close();
 await server.close();
 
-const today = new Date().toISOString().slice(0, 10);
-const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-<url><loc>${BASE}</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>
-${routes
-  .map(
-    (r) =>
-      `<url><loc>${BASE}${r.path}</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>${r.path.split("/").length > 2 ? "0.7" : "0.9"}</priority></url>`,
-  )
-  .join("\n")}
-</urlset>
-`;
-fs.writeFileSync(path.join(DIST, "sitemap.xml"), sitemap);
-fs.writeFileSync(path.join(DIST, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${BASE}/sitemap.xml\n`);
+fs.mkdirSync(path.join(DIST, "data", "states"), { recursive: true });
+const newestFirst = (a, b) => (b.received_date ?? b.effective_date ?? "").localeCompare(a.received_date ?? a.effective_date ?? "");
+for (const [state, rows] of byState) fs.writeFileSync(path.join(DIST, "data", "states", `${state}.csv`), noticesToCsv([...rows].sort(newestFirst)));
 
-console.log(`prerendered ${written} routes + sitemap.xml (${routes.length + 1} urls) + robots.txt`);
+const indexed = pages.filter((page) => page.indexed);
+fs.writeFileSync(
+  path.join(DIST, "sitemap.xml"),
+  `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${indexed.map((page) => `<url><loc>${SITE}${page.path}</loc>${page.lastmod ? `<lastmod>${page.lastmod}</lastmod>` : ""}</url>`).join("\n")}
+</urlset>
+`,
+);
+fs.writeFileSync(path.join(DIST, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${SITE}/sitemap.xml\n`);
+console.log(`prerendered ${pages.length} pages, ${indexed.length} of them in the sitemap`);

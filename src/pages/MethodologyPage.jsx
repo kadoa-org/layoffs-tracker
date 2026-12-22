@@ -67,7 +67,7 @@ export default function MethodologyPage({ data }) {
           date={`Up to ${fmtDate(asOf)}`}
         />
         <p className="mb-3 max-w-[720px]">
-          Known gaps: New York and Pennsylvania start in 2023, Michigan in 2025 and Ohio in 2026, although these states had notices in earlier years. National totals before 2023 are therefore too low.
+          Known gaps: New York and Pennsylvania start in 2023 and Michigan in 2025, although these states had notices in earlier years. National totals before 2023 are therefore too low.
         </p>
         <CoverageTable states={states} years={years} />
       </section>

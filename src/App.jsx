@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect } from "react";
 import { SiteFooter } from "./kit";
 import Masthead from "./Masthead";
 import AboutPage from "./pages/AboutPage";
@@ -8,17 +8,15 @@ import MethodologyPage from "./pages/MethodologyPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import NoticesPage from "./pages/NoticesPage";
 import OverviewPage from "./pages/OverviewPage";
-import { readPageData } from "./pageData";
 import StatePage from "./pages/StatePage";
 import StatesPage from "./pages/StatesPage";
 import { pageMeta } from "./seo";
-import { NavigationContext, navigate, useRoute } from "./router";
+import { NavigationContext, navigate, pagePath, useRoute } from "./router";
 import { useDatabase } from "./useDatabase";
+import { usePageData } from "./usePageData";
 
-// Routes that need the full SQLite database. Overview + About render from
-// static JSON (overview.json) and pure markup, so Reddit visitors don't pay
-// the sql.js + full database download up front.
-const ROUTES_NEEDING_DB = new Set(["notices", "companies", "states", "company", "state", "methodology"]);
+// Pages that show data of their own. The overview reads its overview.json and About has none.
+const DATA_ROUTES = new Set(["notices", "companies", "states", "company", "state", "methodology"]);
 
 function LoadingScreen() {
   return (
@@ -51,33 +49,36 @@ function LoadingScreen() {
 
 export default function App({ initialPage = null }) {
   const route = useRoute(initialPage?.route);
-  const needsDb = ROUTES_NEEDING_DB.has(route.name);
+  const needsData = DATA_ROUTES.has(route.name);
   const matches = initialPage && ["name", "slug", "code", "page"].every(key => initialPage.route[key] === route[key]);
   const initialData = matches ? initialPage.data : null;
-  const { db, error } = useDatabase(needsDb && (!initialData || route.name === "notices"));
-  const data = useMemo(() => initialData ?? (db ? readPageData(db, route) : null), [initialData, db, route]);
+  const path = pagePath(route);
+  const page = usePageData(route, path, needsData && !initialData);
+  const data = initialData ?? page.data;
+  // Only the notices search queries the whole database.
+  const { db, error: dbError } = useDatabase(route.name === "notices");
   const pendingContent = (loadError) => loadError
     ? <p role="alert" className="dk-container py-8">Could not load the dataset: {String(loadError.message ?? loadError)}</p>
     : <LoadingScreen />;
 
   useEffect(() => { window.scrollTo(0, 0); }, [route.name, route.slug, route.code, route.page]);
   useEffect(() => {
-    if (!needsDb || data) document.title = pageMeta(route, data).title;
+    if (!needsData || data) document.title = pageMeta(route, data).title;
     const link = document.head.querySelector('link[rel="canonical"]');
     if (link) link.href = `${window.location.origin}${window.location.pathname}`;
-  }, [route, data, needsDb]);
+  }, [route, data, needsData]);
 
   return (
     <NavigationContext value={navigate}>
       <div className="min-h-screen bg-white text-ink">
         <Masthead route={route} />
-        {needsDb && !data ? pendingContent(error) : <>
+        {needsData && !data ? (page.missing ? <NotFoundPage /> : pendingContent(page.error)) : <>
           {route.name === "overview" && <OverviewPage initialData={initialData} pendingContent={pendingContent} />}
-          {route.name === "notices" && <NoticesPage db={db} initialData={data} error={error} />}
+          {route.name === "notices" && <NoticesPage db={db} initialData={data} error={dbError} />}
           {route.name === "companies" && <CompaniesPage data={data} page={route.page} filters={route.query} />}
           {route.name === "states" && <StatesPage initialRows={data.rows} />}
-          {route.name === "company" && (data.company ? <CompanyPage key={route.slug} data={data} /> : <NotFoundPage />)}
-          {route.name === "state" && (data.meta ? <StatePage key={route.code} data={data} /> : <NotFoundPage />)}
+          {route.name === "company" && <CompanyPage key={route.slug} data={data} />}
+          {route.name === "state" && <StatePage key={route.code} data={data} />}
           {route.name === "methodology" && <MethodologyPage data={data} />}
           {route.name === "about" && <AboutPage />}
           {route.name === "notfound" && <NotFoundPage />}

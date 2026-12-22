@@ -36,6 +36,17 @@ export function parseRoute(pathname = window.location.pathname, search = window.
   return notFound;
 }
 
+/** The address of a route's page, without its query. */
+export function pagePath(route) {
+  switch (route.name) {
+    case "overview": return "/";
+    case "company": return `/company/${route.slug}`;
+    case "state": return `/state/${route.code}`;
+    case "companies": return route.page === 1 ? "/companies" : `/companies/${route.page}`;
+    default: return `/${route.name}`;
+  }
+}
+
 export function useRoute(initialRoute) {
   const [route, setRoute] = useState(() => initialRoute ?? parseRoute());
   useEffect(() => {

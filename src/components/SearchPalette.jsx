@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { loadCompanies } from "../companyDirectory";
 import { useNavigate } from "../router";
 import { STATES } from "../states";
 import { fmtInt } from "../ui";
@@ -14,22 +15,6 @@ const TABS = [
   { id: "/about", label: "About", hint: "What this is and how to use it" },
 ];
 
-// Companies live in one large JSON. Lazy-load on first palette open, cache for the
-// session. Keeps the Overview's first-paint payload unchanged.
-let companiesCache = null;
-let companiesPromise = null;
-function loadCompanies() {
-  if (companiesCache) return Promise.resolve(companiesCache);
-  if (companiesPromise) return companiesPromise;
-  companiesPromise = fetch(`${import.meta.env.BASE_URL}data/companies.json`)
-    .then((r) => r.json())
-    .then((data) => {
-      companiesCache = data.map((c) => ({ ...c, _lower: c.name.toLowerCase() }));
-      return companiesCache;
-    });
-  return companiesPromise;
-}
-
 // Linear-style command palette. Mirrors congress-trading-monitor's pattern:
 // page jumps at top, fuzzy-filters companies + states, group headers, badge
 // icons per row, kbd hints in the footer.
@@ -37,7 +22,7 @@ export default function SearchPalette({ open, onClose }) {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState(0);
-  const [companies, setCompanies] = useState(companiesCache);
+  const [companies, setCompanies] = useState(null);
   const inputRef = useRef(null);
   const listRef = useRef(null);
 
@@ -50,7 +35,7 @@ export default function SearchPalette({ open, onClose }) {
   }, [open]);
 
   useEffect(() => {
-    if (open && !companies) loadCompanies().then((c) => setCompanies(c));
+    if (open && !companies) loadCompanies().then((list) => setCompanies(list.map((c) => ({ ...c, _lower: c.name.toLowerCase() }))), () => {});
   }, [open, companies]);
 
   useEffect(() => {
@@ -74,9 +59,11 @@ export default function SearchPalette({ open, onClose }) {
 
     const companyLimit = query ? 20 : 6;
     let companyCount = 0;
-    for (const c of companies ?? []) {
+    // The searched name itself first, then names that begin with it, then the rest, each by workers affected.
+    const closeness = (name) => (name === query ? 0 : name.startsWith(`${query} `) || name.startsWith(`${query},`) ? 1 : name.startsWith(query) ? 2 : 3);
+    const found = query ? (companies ?? []).filter((c) => c._lower.includes(query)).sort((a, b) => closeness(a._lower) - closeness(b._lower)) : (companies ?? []);
+    for (const c of found) {
       if (companyCount >= companyLimit) break;
-      if (query && !c._lower.includes(query)) continue;
       // When there's no query, bias toward the biggest employers as "suggested".
       out.push({
         type: "company",

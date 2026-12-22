@@ -56,7 +56,8 @@ export function companySummary(rows, asOf) {
 
 const affecting = (workers) => (workers == null ? "worker count not disclosed" : `${plural(workers, "worker")} affected`);
 
-function companyMeta(name, rows, asOf) {
+function companyMeta(employer, rows, asOf) {
+  const name = employer.replace(/\s*[\u2013\u2014]\s*/g, " - ");
   const s = companySummary(rows, asOf);
   const where = s.states.length === 1 ? stateName(s.states[0]) : `${s.states.length} states`;
   const all = `${plural(rows.length, "WARN notice")}, ${affecting(s.workers)}`;

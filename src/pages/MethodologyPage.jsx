@@ -66,6 +66,9 @@ export default function MethodologyPage({ data }) {
           subtitle="By filing date, or by layoff date where a state prints no filing date. An empty cell means no notices are on file, not that none were filed."
           date={`Up to ${fmtDate(asOf)}`}
         />
+        <p className="mb-3 max-w-[720px]">
+          Known gaps: New York and Pennsylvania start in 2023, Michigan in 2025 and Ohio in 2026, although these states had notices in earlier years. National totals before 2023 are therefore too low.
+        </p>
         <CoverageTable states={states} years={years} />
       </section>
       <section id="monthly" className="page-section">

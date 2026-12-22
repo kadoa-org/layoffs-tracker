@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Card,
   fmtInt,
@@ -8,9 +8,8 @@ import {
   TABLE_HEADER_CLS,
   TABLE_ZEBRA_CLS,
 } from "../ui";
-import { COMPANIES_PER_PAGE, companiesPath, readCompanyDirectory } from "../companyDirectory";
+import { COMPANIES_PER_PAGE, companiesPath, loadCompanies } from "../companyDirectory";
 import { useNavigate } from "../router";
-import { useDatabase } from "../useDatabase";
 import NotFoundPage from "./NotFoundPage";
 
 const COLS = "grid gap-3 px-4 grid-cols-[1fr_76px_80px] sm:grid-cols-[52px_1fr_90px_90px_120px]";
@@ -22,12 +21,15 @@ export default function CompaniesPage({ data, page, filters = {} }) {
   const sort = SORT_KEYS.has(filters.sort) ? filters.sort : "-workers";
   const search = filters.q ?? "";
   const term = search.trim();
-  // The page carries its own 300 rows. Searching or sorting needs every company, so only then is the database loaded.
+  // The page carries its own 300 rows. Searching or sorting needs every company, so only then is the whole list loaded.
   const needsAll = term !== "" || sort !== "-workers";
-  const { db, error } = useDatabase(needsAll);
+  const [directory, setDirectory] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    if (needsAll) loadCompanies().then(setDirectory, setError);
+  }, [needsAll]);
   const filtered = useMemo(() => {
-    if (!needsAll || !db) return null;
-    const directory = readCompanyDirectory(db);
+    if (!needsAll || !directory) return null;
     const rows = term ? directory.filter((company) => company.name.toLowerCase().includes(term.toLowerCase())) : directory;
     if (sort === "-workers") return rows;
     const field = sort.replace(/^-/, "");
@@ -37,7 +39,7 @@ export default function CompaniesPage({ data, page, filters = {} }) {
       if (a[field] == null || b[field] == null) return (a[field] == null) - (b[field] == null);
       return (a[field] < b[field] ? -direction : a[field] > b[field] ? direction : 0) || (a.slug < b.slug ? -1 : 1);
     });
-  }, [db, needsAll, term, sort]);
+  }, [directory, needsAll, term, sort]);
   const loading = needsAll && !filtered;
   const total = filtered?.length ?? data.total;
   const pageCount = Math.max(1, Math.ceil(total / COMPANIES_PER_PAGE));

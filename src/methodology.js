@@ -22,9 +22,11 @@ export const RULES = [
     id: "duplicates",
     title: "Duplicates and amendments",
     body: [
-      "Two entries are the same notice when state, employer, site, layoff date and worker count agree and the filing dates are at most 14 days apart. One is kept. Without a layoff date or a worker count, the filing dates must be equal.",
+      "Two entries are the same notice when state, employer, site, layoff date and worker count agree. One is kept, under the first filing date. Below 10 workers, the filing dates must also be at most 14 days apart. Without a layoff date or a worker count, the filing dates must be equal.",
       "A notice for several sites stays one entry per site.",
-      "An amendment replaces what it changes in the original notice, which keeps its filing date. A withdrawn notice is removed. Further layoffs announced later count as a new notice.",
+      "An amendment updates the original notice, which keeps its filing date. A higher count replaces the original count. A lower count does so only when the amendment says the number changed, because most later letters cover only part of the first layoff.",
+      "New York posts a notice again in full with every change, so the newest version counts.",
+      "A withdrawn notice is removed. Further layoffs announced later count as a new notice.",
     ],
   },
   {

@@ -30,8 +30,8 @@ export default {
         warn_bg: "lch(94% 12 60)",
       },
       fontFamily: {
-        sans: ["Inter", "Inter Variable", "SF Pro Display", "-apple-system", "system-ui", "sans-serif"],
-        mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+        sans: ["Atkinson Hyperlegible", "arial", "sans-serif"],
+        mono: ["Atkinson Hyperlegible", "arial", "sans-serif"],
       },
       fontSize: {
         // Type scale in px (16 and 19), so sizes do not follow the 18px html root. chart is for chart-internal labels only.

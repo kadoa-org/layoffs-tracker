@@ -12,7 +12,7 @@ const TABS = [
   { id: "/companies", label: "Companies", hint: "Every company in the dataset" },
   { id: "/states", label: "States", hint: "Per-state breakdowns" },
   { id: "/methodology", label: "Methodology", hint: "Coverage, rules and monthly CSV" },
-  { id: "/about", label: "About", hint: "What this is and how to use it" },
+  { id: "/about", label: "About the data", hint: "What this is and how to use it" },
 ];
 
 // Linear-style command palette. Mirrors congress-trading-monitor's pattern:

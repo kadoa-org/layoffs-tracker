@@ -100,8 +100,7 @@ body { font-size: 19px; line-height: 1.4; }
 .summary__value { font-size: 27px; line-height: 1.15; font-weight: 700; margin: 6px 0 !important; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
 .summary__value a { color: #1d70b8; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 .summary__value a:hover { color: #003078; text-decoration-thickness: 3px; }
-.summary__detail, .summary__note { color: #505a5f; }
-.summary__note { font-size: 16px; margin: 10px 0 0; }
+.summary__detail { color: #505a5f; }
 @media (max-width: 900px) {
   .summary__row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .summary__item:nth-child(odd) { border-left: 0; }

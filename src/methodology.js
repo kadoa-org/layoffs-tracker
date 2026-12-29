@@ -7,7 +7,7 @@ export const RULES = [
       "The WARN Act requires employers with 100 or more employees to give 60 days' notice of plant closings and mass layoffs: a closing that costs 50 or more jobs at one site, or a layoff of 500 or more, or of 50 to 499 if they are a third of the site's workers. Some states ask for notices of smaller cuts.",
       "Small or spread-out cuts, buyouts and attrition need no notice, so these figures are a floor and not a count of all job losses.",
       "States post notices on their own schedule, some only monthly, so the latest weeks are incomplete. Arkansas keeps notices confidential, and Mississippi, New Hampshire, Wyoming and Puerto Rico publish no usable list.",
-      "History goes back further in some states than in others. A national total for an early year covers only the states in the table below and must not be compared with a recent one.",
+      "History goes back further in some states than in others. A national total for an early year covers only the states in the table below and must not be compared with a recent one. The changes at the top of the overview compare the past 12 months with the 12 before, only for states that reported in both.",
     ],
   },
   {

@@ -77,12 +77,11 @@ export default function OverviewPage({ pendingContent, initialData }) {
         <div className="dk-container">
           <SummaryFigures
             items={[
-              { label: "Workers affected", value: fmtInt(h.workers), detail: <><ChangeTag value={h.workersChange} size="small" /> on the year before</> },
+              { label: "Workers, 12 months", value: fmtInt(h.workers), detail: <><ChangeTag value={h.workersChange} size="small" /> on the year before</> },
               h.recentLargest && { label: "Largest layoff, 30 days", value: h.recentLargest.company, to: companyPath(h.recentLargest.company), detail: `${fmtInt(h.recentLargest.workers)} workers, ${stateName(h.recentLargest.state)}` },
-              h.topFiler && { label: "Most notices", value: h.topFiler.company, to: companyPath(h.topFiler.company), detail: `${fmtInt(h.topFiler.notices)} notices in ${h.topFiler.states} ${h.topFiler.states === 1 ? "state" : "states"}` },
-              h.risingState && { label: "Largest rise", value: stateName(h.risingState.state), to: `/state/${h.risingState.state}`, detail: <><ChangeTag value={h.risingState.change} size="small" /> to {fmtInt(h.risingState.workers)} workers</> },
+              h.topFiler && { label: "Most notices, 12 months", value: h.topFiler.company, to: companyPath(h.topFiler.company), detail: `${fmtInt(h.topFiler.notices)} notices in ${h.topFiler.states} ${h.topFiler.states === 1 ? "state" : "states"}` },
+              h.risingState && { label: "Largest rise, 12 months", value: stateName(h.risingState.state), to: `/state/${h.risingState.state}`, detail: <><ChangeTag value={h.risingState.change} size="small" /> to {fmtInt(h.risingState.workers)} workers</> },
             ]}
-            note={`The 12 months to ${fmtDate(stats.generatedAt.slice(0, 10))}, unless stated. Changes compare the ${h.comparableStates} states that reported in both years.`}
           />
         </div>
       )}

@@ -13,8 +13,8 @@ export function TopicSection({ title, to, desc, children }) {
 }
 
 /** The page's main figures in one row under the introduction. Every label says what its figure is, so the row needs no
- *  heading; `note` below it gives the dates and what the changes compare. */
-export function SummaryFigures({ items, note }) {
+ *  heading. */
+export function SummaryFigures({ items }) {
   return (
     <div className="summary">
       <dl className="summary__row">
@@ -26,7 +26,6 @@ export function SummaryFigures({ items, note }) {
           </div>
         ))}
       </dl>
-      <p className="summary__note">{note}</p>
     </div>
   );
 }
